@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>heart.PROTOCOL</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      color: #fff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 24px;
+      transition: opacity 0.6s ease;
+    }
+
+    .hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .term-line {
+      font-size: 14px;
+      line-height: 1.7;
+      margin-bottom: 6px;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+
+    .term-line.show { opacity: 1; }
+    .sys { color: #ff3b5c; }
+    .ok  { color: #7dffb3; }
+
+    .secret-btn {
+      margin-top: 22px;
+      align-self: flex-start;
+      background: #9e0b28;
+      color: #fff;
+      border: 1px solid #ff4d6d;
+      padding: 12px 18px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.4s ease, transform 0.15s ease;
+    }
+
+    .secret-btn.show { opacity: 1; }
+    .secret-btn:active { transform: scale(0.97); }
+
+    .sub-hint {
+      margin-top: 10px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.55);
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    .sub-hint.show { opacity: 1; }
+
+    .heart-stage {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.8s ease;
+    }
+
+    .heart-stage.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .word-node {
+      position: absolute;
+      transform: translate(-50%, -50%) scale(0.6);
+      white-space: nowrap;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-weight: 600;
+      opacity: 0;
+      transition: opacity 0.55s ease, transform 0.65s ease;
+      pointer-events: none;
+    }
+
+    .word-node.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  </style>
+</head>
+<body>
+  <div class="screen" id="bootScreen">
+    <div class="term-line" id="l1"><span class="sys">[system]</span> Initializing heart.PROTOCOL_v2.0...</div>
+    <div class="term-line" id="l2"><span class="ok">[status]</span> READY</div>
+    <div class="term-line" id="l3">> Секретное сообщение для тебя, открой его</div>
+    <button class="secret-btn" id="openBtn">🔒 СЕКРЕТНОЕ СООБЩЕНИЕ</button>
+    <div class="sub-hint" id="hint">(или просто нажми в любом месте)</div>
+  </div>
+
+  <div class="heart-stage" id="heartStage"></div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    tg?.ready?.();
+    tg?.expand?.();
+
+    const PHRASES = [
+      'Я люблю тебя', 'I love you', 'Te amo', 'Je t’aime', 'Ti amo',
+      'Ich liebe dich', 'Σ’ αγαπώ', 'Seni seviyorum', '사랑해', '我爱你',
+      'Eu te amo', 'Anh yêu em', 'Kocham cię', 'Я тебе кохаю', 'Jag älskar dig',
+      'मैं तुमसे प्यार करता हूँ', 'Aku cinta kamu', '愛してる'
+    ];
+
+    const COLORS = ['#ffffff', '#ff9ebb', '#ff3b5c', '#d90429'];
+
+    const bootScreen = document.getElementById('bootScreen');
+    const heartStage = document.getElementById('heartStage');
+    const openBtn = document.getElementById('openBtn');
+
+    setTimeout(() => document.getElementById('l1').classList.add('show'), 250);
+    setTimeout(() => document.getElementById('l2').classList.add('show'), 850);
+    setTimeout(() => document.getElementById('l3').classList.add('show'), 1400);
+    setTimeout(() => {
+      openBtn.classList.add('show');
+      document.getElementById('hint').classList.add('show');
+    }, 1900);
+
+    function insideHeart(x, y) {
+      // x, y в диапазоне [-1.3, 1.3]
+      const x2 = x * x;
+      const yTerm = y - Math.sqrt(Math.abs(x)) * 0.72;
+      return x2 + yTerm * yTerm <= 1.05;
+    }
+
+    function buildWordHeart() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const cx = w / 2;
+      const cy = h * 0.48;
+      const scaleX = Math.min(w * 0.42, 185);
+      const scaleY = Math.min(h * 0.34, 210);
+
+      const points = [];
+      const stepX = 56;
+      const stepY = 24;
+
+      for (let py = cy - scaleY * 1.15; py <= cy + scaleY * 1.15; py += stepY) {
+        for (let px = cx - scaleX * 1.25; px <= cx + scaleX * 1.25; px += stepX) {
+          const nx = (px - cx) / scaleX;
+          const ny = -(py - cy) / scaleY;
+          if (insideHeart(nx, ny)) {
+            points.push({
+              x: px + (Math.random() - 0.5) * 14,
+              y: py + (Math.random() - 0.5) * 8
+            });
+          }
+        }
+      }
+
+      // Сортуємо від верхнього центру/країв до заповнення
+      points.sort((a, b) => a.y - b.y || Math.abs(a.x - cx) - Math.abs(b.x - cx));
+
+      points.forEach((pt, i) => {
+        const el = document.createElement('div');
+        el.className = 'word-node';
+        el.textContent = PHRASES[i % PHRASES.length];
+        el.style.left = `${pt.x}px`;
+        el.style.top = `${pt.y}px`;
+        el.style.fontSize = `${10 + (i % 3) * 2.5}px`;
+        el.style.color = COLORS[i % COLORS.length];
+        heartStage.appendChild(el);
+
+        setTimeout(() => el.classList.add('show'), i * 22);
+      });
+    }
+
+    let started = false;
+    function startHeart() {
+      if (started) return;
+      started = true;
+      tg?.HapticFeedback?.impactOccurred?.('heavy');
+      bootScreen.classList.add('hidden');
+      setTimeout(() => {
+        bootScreen.style.display = 'none';
+        heartStage.classList.add('active');
+        buildWordHeart();
+      }, 450);
+    }
+
+    openBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startHeart();
+    });
+    bootScreen.addEventListener('click', startHeart);
+  </script>
+</body>
+</html>
